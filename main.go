@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,18 +77,7 @@ func main() {
 			return nil
 		}
 
-		// (B) 检查文件后缀
-		ext := strings.ToLower(filepath.Ext(path))
-		if ext != ".doc" && ext != ".docx" {
-			return nil
-		}
-
-		// (C) 忽略 Word 临时文件 (~$开头)
-		if strings.HasPrefix(filepath.Base(path), "~$") {
-			return nil
-		}
-
-		// (D) 计算相对路径，用于保持目录结构
+		// (B) 计算相对路径，用于保持目录结构
 		relPath, err := filepath.Rel(currentDir, path)
 		if err != nil {
 			return nil
@@ -105,7 +95,33 @@ func main() {
 			return nil
 		}
 
-		// 检查目标 PDF 是否已存在
+		// (C) 检查文件后缀
+		ext := strings.ToLower(filepath.Ext(path))
+		isDocFile := ext == ".doc" || ext == ".docx"
+
+		// 忽略 Word 临时文件 (~$开头)
+		if strings.HasPrefix(filepath.Base(path), "~$") {
+			return nil
+		}
+
+		// 如果不是文档文件，直接复制到输出目录
+		if !isDocFile {
+			targetFile := filepath.Join(targetDir, filepath.Base(path))
+			// 检查目标文件是否已存在
+			if _, err := os.Stat(targetFile); err == nil {
+				fmt.Printf("[跳过] 已存在: %s\n", relPath)
+				return nil
+			}
+			// 复制文件
+			if err := copyFile(path, targetFile); err != nil {
+				fmt.Printf("X [复制失败] %s: %v\n", relPath, err)
+			} else {
+				fmt.Printf("[复制] %s\n", relPath)
+			}
+			return nil
+		}
+
+		// (D) 检查目标 PDF 是否已存在
 		fileNameNoExt := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		targetPdfPath := filepath.Join(targetDir, fileNameNoExt+".pdf")
 
@@ -208,4 +224,31 @@ func checkCommand(cmd string) bool {
 		return true
 	}
 	return err == nil
+}
+
+// 复制文件
+func copyFile(src, dst string) error {
+	// 打开源文件
+	sourceFile, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer sourceFile.Close()
+
+	// 获取源文件信息
+	sourceInfo, err := sourceFile.Stat()
+	if err != nil {
+		return err
+	}
+
+	// 创建目标文件
+	destFile, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, sourceInfo.Mode())
+	if err != nil {
+		return err
+	}
+	defer destFile.Close()
+
+	// 复制文件内容
+	_, err = io.Copy(destFile, sourceFile)
+	return err
 }
